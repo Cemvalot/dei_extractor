@@ -4,10 +4,21 @@ test.describe('EDTE Basic Flow', () => {
   test('should load the homepage', async ({ page }) => {
     await page.goto('/');
 
-    // Check if the main elements are present
     await expect(
-      page.getByText('Energy Data Transformation Engine (EDTE)')
+      page.getByRole('heading', { name: 'Energy Data Transformation Engine (EDTE)' })
     ).toBeVisible();
+  });
+
+  test('organizes extraction inside a unified workspace', async ({ page }) => {
+    await page.goto('/');
+
+    const navigation = page.getByRole('navigation', { name: 'Workspace' });
+    await expect(navigation.getByRole('link', { name: 'Extract' })).toHaveAttribute('aria-current', 'page');
+    await expect(navigation.getByRole('link', { name: 'Transform' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Extraction workspace' })).toBeVisible();
+    await expect(page.getByText('1. Add documents')).toBeVisible();
+    await expect(page.getByText('2. Configure extraction')).toBeVisible();
+    await expect(page.getByText('Recent runs')).toBeVisible();
   });
 
   test('should toggle language', async ({ page }) => {

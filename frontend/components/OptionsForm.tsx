@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -9,10 +9,16 @@ import { getTranslation, getCurrentLanguage } from '@/lib/i18n';
 import { Language } from '@/lib/types';
 
 export function OptionsForm() {
-  const { options, setOptions, setLanguage } = useExtractorStore();
-  const language = getCurrentLanguage();
+  const { options, setOptions, setLanguage: setStoreLanguage } = useExtractorStore();
+  const [language, setLanguage] = useState<Language>('gr');
+
+  // Read the persisted language only after mount to avoid a server/client hydration mismatch
+  useEffect(() => {
+    setLanguage(getCurrentLanguage());
+  }, []);
 
   const handleLanguageChange = (newLanguage: Language) => {
+    setStoreLanguage(newLanguage);
     setLanguage(newLanguage);
   };
 

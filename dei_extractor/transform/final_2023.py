@@ -9,9 +9,10 @@ Also includes transform_consumptions function for DEI invoice field selection ba
 
 import logging
 import re
+import unicodedata
 from datetime import date, datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np  # pyright: ignore[reportMissingImports]
 import pandas as pd  # pyright: ignore[reportMissingImports]
@@ -138,6 +139,201 @@ def load_phase1(path: str) -> pd.DataFrame:
     return df
 
 
+def _column_key(value: object) -> str:
+    text = unicodedata.normalize("NFKC", str(value)).replace("\ufeff", "")
+    return re.sub(r"[\s_\-]+", "", text).casefold()
+
+
+def _find_column(df: pd.DataFrame, aliases: Sequence[str]) -> Optional[str]:
+    columns_by_key = {_column_key(column): column for column in df.columns}
+    for alias in aliases:
+        column = columns_by_key.get(_column_key(alias))
+        if column is not None:
+            return column
+    return None
+
+
+def _parse_date_flexible(value) -> pd.Timestamp:
+    if value is None:
+        return pd.NaT
+
+    try:
+        if pd.isna(value):
+            return pd.NaT
+    except (TypeError, ValueError):
+        pass
+
+    if isinstance(value, (datetime, date, pd.Timestamp)):
+        return pd.Timestamp(value)
+
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            return pd.Timestamp(value, unit="D", origin="1899-12-30")
+        except (TypeError, ValueError, OverflowError):
+            pass
+
+    text = str(value).strip()
+    if not text:
+        return pd.NaT
+
+    iso_match = re.match(r"^(\d{4})[./-](\d{1,2})[./-](\d{1,2})(?:[ T].*)?$", text)
+    if iso_match:
+        return pd.to_datetime(
+            "-".join(iso_match.groups()), format="%Y-%m-%d", errors="coerce"
+        )
+
+    dayfirst_match = re.match(
+        r"^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})(?:[ T].*)?$", text
+    )
+    if dayfirst_match:
+        year = int(dayfirst_match.group(3))
+        if year < 100:
+            year += 2000
+        normalized = (
+            f"{int(dayfirst_match.group(1))}/{int(dayfirst_match.group(2))}/{year}"
+        )
+        return pd.to_datetime(normalized, format="%d/%m/%Y", errors="coerce")
+
+    return pd.to_datetime(text, dayfirst=True, errors="coerce")
+
+
+def _parse_period_value(value) -> Tuple[pd.Timestamp, pd.Timestamp]:
+    if value is None:
+        return pd.NaT, pd.NaT
+
+    try:
+        if pd.isna(value):
+            return pd.NaT, pd.NaT
+    except (TypeError, ValueError):
+        pass
+
+    text = re.sub(r"\s+", " ", str(value).strip())
+    if not text:
+        return pd.NaT, pd.NaT
+
+    text = re.sub(r"\s+(?:έως|ως|to)\s+", " - ", text, flags=re.IGNORECASE)
+    text = text.replace("–", "-").replace("—", "-")
+
+    parts = re.split(r"\s+-\s+", text, maxsplit=1)
+    if len(parts) == 2 and parts[0] and parts[1]:
+        start_date = _parse_date_flexible(parts[0])
+        end_date = _parse_date_flexible(parts[1])
+        if not pd.isna(start_date) and not pd.isna(end_date):
+            return start_date, end_date
+
+    date_parts = re.findall(r"\d{1,4}[./-]\d{1,2}[./-]\d{2,4}", text)
+    if len(date_parts) >= 2:
+        start_date = _parse_date_flexible(date_parts[0])
+        end_date = _parse_date_flexible(date_parts[-1])
+        if not pd.isna(start_date) and not pd.isna(end_date):
+            return start_date, end_date
+
+    return pd.NaT, pd.NaT
+
+
+def _normalize_consumption_columns(df: pd.DataFrame) -> pd.DataFrame:
+    result = df.copy()
+    aliases = {
+        "ΗμΈκδοσης": ("ΗμΈκδοσης", "Ημ. Έκδοσης", "Ημερομηνία Έκδοσης"),
+        "ΠερίοδοςΚατανάλωσης": (
+            "ΠερίοδοςΚατανάλωσης",
+            "Περίοδος Κατανάλωσης",
+            "Περίοδος_Κατανάλωσης",
+        ),
+        "ΠερίοδοςΚατανάλωσης_Αρχή": (
+            "ΠερίοδοςΚατανάλωσης_Αρχή",
+            "ΠερίοδοςΚατανάλωσης_Αρχική",
+            "Περίοδος Κατανάλωσης Αρχή",
+            "period_start",
+            "start_date",
+        ),
+        "ΠερίοδοςΚατανάλωσης_Τέλος": (
+            "ΠερίοδοςΚατανάλωσης_Τέλος",
+            "ΠερίοδοςΚατανάλωσης_Τελική",
+            "Περίοδος Κατανάλωσης Τέλος",
+            "period_end",
+            "end_date",
+        ),
+        "ΑρΠαροχής": ("ΑρΠαροχής",),
+        "ΑρΛογαριασμού": ("ΑρΛογαριασμού",),
+        "Ονοματεπώνυμο_Διεύθυνση": (
+            "Ονοματεπώνυμο_Διεύθυνση",
+            "Ονοματεπώνυμο Διεύθυνση",
+        ),
+        "Πόλη": ("Πόλη",),
+        "Τελευταία": ("Τελευταία", "Τελευταία Κατανάλωση", "latest"),
+        "Προηγούμενη": ("Προηγούμενη", "Προηγούμενη Κατανάλωση", "previous"),
+        "ΣυνΩΧΒ": ("ΣυνΩΧΒ", "Σύνολο", "Συνολική Κατανάλωση", "total_consumption"),
+        "ΣΩΧΒ": ("ΣΩΧΒ",),
+        "Κατανάλωση_Αρχική": (
+            "Κατανάλωση_Αρχική",
+            "ΑρχικήΚατανάλωση",
+            "initial_consumption",
+        ),
+        "Κατανάλωση_Προηγούμενη": (
+            "Κατανάλωση_Προηγούμενη",
+            "ΠροηγούμενηΚατανάλωση",
+            "previous_consumption",
+        ),
+        "Κατανάλωση_Τελευταία": (
+            "Κατανάλωση_Τελευταία",
+            "ΤελευταίαΚατανάλωση",
+            "latest_consumption",
+        ),
+        "Κατανάλωση_Σύνολο": (
+            "Κατανάλωση_Σύνολο",
+            "ΣυνολικήΚατανάλωση",
+        ),
+        "Λογαριασμός_Αρχική": (
+            "Λογαριασμός_Αρχική",
+            "ΑρχικήΛογαριασμού",
+        ),
+        "Λογαριασμός_Αρχική_Προηγούμενη": (
+            "Λογαριασμός_Αρχική_Προηγούμενη",
+            "ΑρχικήΠροηγούμενηΛογαριασμού",
+        ),
+    }
+
+    rename = {}
+    used = set()
+    for canonical, candidates in aliases.items():
+        if canonical in result.columns:
+            continue
+        source = _find_column(result, candidates)
+        if source is not None and source not in used:
+            rename[source] = canonical
+            used.add(source)
+
+    return result.rename(columns=rename)
+
+
+def _prepare_consumption_columns(df: pd.DataFrame) -> pd.DataFrame:
+    result = _normalize_consumption_columns(df)
+    combined_column = "ΠερίοδοςΚατανάλωσης"
+    if combined_column not in result.columns:
+        return result
+
+    parsed_periods = result[combined_column].apply(_parse_period_value)
+    parsed_start = pd.Series(
+        [period[0] for period in parsed_periods], index=result.index
+    )
+    parsed_end = pd.Series([period[1] for period in parsed_periods], index=result.index)
+
+    if "ΠερίοδοςΚατανάλωσης_Αρχή" not in result.columns:
+        result["ΠερίοδοςΚατανάλωσης_Αρχή"] = parsed_start
+    else:
+        existing_start = result["ΠερίοδοςΚατανάλωσης_Αρχή"].apply(_parse_date_flexible)
+        result["ΠερίοδοςΚατανάλωσης_Αρχή"] = existing_start.fillna(parsed_start)
+
+    if "ΠερίοδοςΚατανάλωσης_Τέλος" not in result.columns:
+        result["ΠερίοδοςΚατανάλωσης_Τέλος"] = parsed_end
+    else:
+        existing_end = result["ΠερίοδοςΚατανάλωσης_Τέλος"].apply(_parse_date_flexible)
+        result["ΠερίοδοςΚατανάλωσης_Τέλος"] = existing_end.fillna(parsed_end)
+
+    return result
+
+
 def _parse_consumption_periods(df: pd.DataFrame) -> pd.DataFrame:
     """Parse ΠερίοδοςΚατανάλωσης into start and end dates."""
 
@@ -145,20 +341,38 @@ def _parse_consumption_periods(df: pd.DataFrame) -> pd.DataFrame:
         if pd.isna(period_str):
             return pd.NaT, pd.NaT
 
+        # Split on any dash-like separator with optional surrounding whitespace.
+        # Real extractor output looks like '19/09/2018 - 18/01/2019'.
+        parts = re.split(r"\s*[–—\-–]\s*", str(period_str).strip())
+        if len(parts) == 2:
+            start_date = _parse_date_flexible(parts[0])
+            end_date = _parse_date_flexible(parts[1])
+            if not pd.isna(start_date) and not pd.isna(end_date):
+                return start_date, end_date
+
         try:
-            # Format: dd.mm.yyyy-dd.mm.yyyy
-            start_str, end_str = period_str.split("-")
-            start_date = pd.to_datetime(start_str, format="%d.%m.%Y", dayfirst=True)
-            end_date = pd.to_datetime(end_str, format="%d.%m.%Y", dayfirst=True)
-            return start_date, end_date
-        except Exception as e:
-            logger.warning(f"Could not parse period: {period_str}, error: {e}")
-            return pd.NaT, pd.NaT
+            logger.warning(f"Could not parse period: {period_str}")
+        except Exception:
+            pass
+        return pd.NaT, pd.NaT
 
     # Parse periods
     periods = df["ΠερίοδοςΚατανάλωσης"].apply(parse_period)
     df["start_date"] = [p[0] for p in periods]
     df["end_date"] = [p[1] for p in periods]
+
+    # Fall back to the dedicated start/end columns when the combined field
+    # failed to parse (both empty for every row).
+    combined_missing = df["start_date"].isna().all() or df["end_date"].isna().all()
+    if combined_missing:
+        if "ΠερίοδοςΚατανάλωσης_Αρχική" in df.columns:
+            df["start_date"] = df["ΠερίοδοςΚατανάλωσης_Αρχική"].apply(
+                _parse_date_flexible
+            )
+        if "ΠερίοδοςΚατανάλωσης_Τελική" in df.columns:
+            df["end_date"] = df["ΠερίοδοςΚατανάλωσης_Τελική"].apply(
+                _parse_date_flexible
+            )
 
     # Calculate period days
     df["period_days"] = (df["end_date"] - df["start_date"]).dt.days
@@ -742,17 +956,17 @@ def write_final(
         numfmt_int = workbook.add_format({"num_format": "0"})
         for col_num, column in enumerate(df.columns):
             # Use vectorized string length to avoid calling len() on non-string values
-            max_length = max(
-                df[column].astype(str).str.len().max(), len(str(column))
-            )
+            max_length = max(df[column].astype(str).str.len().max(), len(str(column)))
             if pd.api.types.is_numeric_dtype(df[column]):
                 # Check if column has decimal values to determine format
                 has_decimals = (
                     df[column]
                     .apply(
-                        lambda x: not pd.isna(x) and x != int(x)
-                        if isinstance(x, (int, float))
-                        else False
+                        lambda x: (
+                            not pd.isna(x) and x != int(x)
+                            if isinstance(x, (int, float))
+                            else False
+                        )
                     )
                     .any()
                 )
@@ -885,20 +1099,43 @@ def _create_metadata_sheet(workbook, year: int = 2023):
     metadata_ws.set_column(2, 2, 60)  # Formula/Notes
 
 
+TRANSFORM_CONSUMPTIONS_COLUMNS = [
+    "ΑρΠαροχής",
+    "ΑρΛογαριασμού",
+    "ΗμΈκδοσης",
+    "ΠερίοδοςΚατανάλωσης_Αρχή",
+    "ΠερίοδοςΚατανάλωσης_Τέλος",
+    "Ονοματεπώνυμο_Διεύθυνση",
+    "Πόλη",
+    "days_diff",
+    "ΑρχικήΚατανάλωση",
+    "ΠροηγούμενηΚατανάλωση",
+    "ΑρχικήΛογαριασμού",
+    "ΑρχικήΠροηγούμενηΛογαριασμού",
+    "ΤελευταίαΚατανάλωση",
+    "ΣυνολικήΚατανάλωση",
+]
+
+
 def transform_consumptions(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Transform DEI invoice data to show previous and latest measurements per consumption period.
+    Transform DEI invoice data applying field selection based on date difference.
 
     Business Logic:
-    - Group data by consumption period (ΠερίοδοςΚατανάλωσης_Αρχή)
-    - For each period, show all accounts with their previous and latest measurements
-    - Calculate days_diff = ΗμΈκδοσης - ΠερίοδοςΚατανάλωσης_Αρχή for reference
+    - Calculate days_diff = ΗμΈκδοσης - ΠερίοδοςΚατανάλωσης_Αρχή
+    - If |days_diff| > 60 days: use initial/previous readings
+      (ΑρχικήΚατανάλωση, ΠροηγούμενηΚατανάλωση, ΑρχικήΛογαριασμού,
+      ΑρχικήΠροηγούμενηΛογαριασμού)
+    - If |days_diff| <= 60 days: use latest/total readings
+      (ΤελευταίαΚατανάλωση, ΣυνολικήΚατανάλωση)
+    - When a date is missing/invalid, days_diff is NaN and every condition field
+      stays NaN.
 
     Args:
         df: Input DataFrame with DEI invoice data (Greek column headers)
 
     Returns:
-        Transformed DataFrame grouped by consumption period with all measurements
+        Transformed DataFrame with one row per record and the selected fields.
     """
     logger.info(f"Starting transform_consumptions with {len(df)} records")
 
@@ -914,145 +1151,43 @@ def transform_consumptions(df: pd.DataFrame) -> pd.DataFrame:
     # Apply fallback column mapping for alternative column names
     result_df = _apply_fallback_mapping(result_df)
 
-    # Group by consumption period and create summary
-    grouped_data = []
+    # Field selection based on the 60-day threshold
+    result_df = _create_output_columns(result_df)
 
-    for period_start, group in result_df.groupby("ΠερίοδοςΚατανάλωσης_Αρχή"):
-        if pd.isna(period_start):
-            continue
+    # Ensure all expected columns exist, in the documented order
+    for col in TRANSFORM_CONSUMPTIONS_COLUMNS:
+        if col not in result_df.columns:
+            result_df[col] = np.nan
+    result_df = result_df[TRANSFORM_CONSUMPTIONS_COLUMNS]
 
-        # Get period end (should be the same for all records in the group)
-        period_end = (
-            group["ΠερίοδοςΚατανάλωσης_Τέλος"].iloc[0]
-            if "ΠερίοδοςΚατανάλωσης_Τέλος" in group.columns
-            else period_start
+    # Format dates as dd/mm/yyyy strings (missing dates become "")
+    for col in ["ΗμΈκδοσης", "ΠερίοδοςΚατανάλωσης_Αρχή", "ΠερίοδοςΚατανάλωσης_Τέλος"]:
+        result_df[col] = (
+            pd.to_datetime(result_df[col], errors="coerce")
+            .dt.strftime("%d/%m/%Y")
+            .fillna("")
         )
 
-        # Count accounts in this period
-        accounts_count = len(group)
-
-        # Get all measurements for this period
-        measurements = []
-        for _, row in group.iterrows():
-            measurement = {
-                "Περίοδος_Αρχή": period_start,
-                "Περίοδος_Τέλος": period_end,
-                "ΑρΠαροχής": row.get("ΑρΠαροχής", ""),
-                "ΑρΛογαριασμού": row.get("ΑρΛογαριασμού", ""),
-                "ΗμΈκδοσης": row.get("ΗμΈκδοσης", ""),
-                "Ονοματεπώνυμο_Διεύθυνση": row.get("Ονοματεπώνυμο_Διεύθυνση", ""),
-                "Πόλη": row.get("Πόλη", ""),
-                "days_diff": row.get("days_diff", np.nan),
-                "Προηγούμενη_Μέτρηση": row.get(
-                    "Προηγούμενη", row.get("Κατανάλωση_Προηγούμενη", np.nan)
-                ),
-                "Τελευταία_Μέτρηση": row.get(
-                    "Τελευταία", row.get("Κατανάλωση_Τελευταία", np.nan)
-                ),
-                "Συνολική_Κατανάλωση": row.get(
-                    "ΣυνΩΧΒ", row.get("ΣΩΧΒ", row.get("Κατανάλωση_Σύνολο", np.nan))
-                ),
-                "Κατηγορία_Τιμολογίου": row.get("ΚατηγορίαΤιμολογίου", ""),
-                "Εκαθαριστικός": row.get("Εκαθαριστικός", ""),
-            }
-            measurements.append(measurement)
-
-        # Add period summary
-        period_summary = {
-            "Περίοδος_Αρχή": period_start,
-            "Περίοδος_Τέλος": period_end,
-            "ΑρΠαροχής": f"ΣΥΝΟΛΟ ΠΕΡΙΟΔΟΥ ({accounts_count} λογαριασμοί)",
-            "ΑρΛογαριασμού": "",
-            "ΗμΈκδοσης": "",
-            "Ονοματεπώνυμο_Διεύθυνση": "",
-            "Πόλη": "",
-            "days_diff": "",
-            "Προηγούμενη_Μέτρηση": group["Προηγούμενη"].sum()
-            if "Προηγούμενη" in group.columns
-            else group.get("Κατανάλωση_Προηγούμενη", pd.Series([0])).sum(),
-            "Τελευταία_Μέτρηση": group["Τελευταία"].sum()
-            if "Τελευταία" in group.columns
-            else group.get("Κατανάλωση_Τελευταία", pd.Series([0])).sum(),
-            "Συνολική_Κατανάλωση": group["ΣυνΩΧΒ"].sum()
-            if "ΣυνΩΧΒ" in group.columns
-            else group.get(
-                "ΣΩΧΒ", group.get("Κατανάλωση_Σύνολο", pd.Series([0]))
-            ).sum(),
-            "Κατηγορία_Τιμολογίου": "",
-            "Εκαθαριστικός": "",
-        }
-
-        # Add measurements and summary to grouped data
-        grouped_data.extend(measurements)
-        grouped_data.append(period_summary)
-        grouped_data.append({})  # Empty row for separation
-
-    # Create final DataFrame
-    final_df = pd.DataFrame(grouped_data)
-
-    # Replace NaN values with empty strings for better Excel compatibility
-    final_df = final_df.fillna("")
-
-    # Format dates as dd/mm/yyyy strings
-    final_df = _format_output_dates(final_df)
-
-    logger.info(f"Transform completed. Output shape: {final_df.shape}")
-    return final_df
+    logger.info(f"Transform completed. Output shape: {result_df.shape}")
+    return result_df
 
 
 def _parse_greek_dates(df: pd.DataFrame) -> pd.DataFrame:
     """Parse Greek dates with robust error handling."""
 
-    # Map actual column names to expected names
-    column_mapping = {
-        "ΠερίοδοςΚατανάλωσης_Αρχική": "ΠερίοδοςΚατανάλωσης_Αρχή",
-        "ΠερίοδοςΚατανάλωσης_Τελική": "ΠερίοδοςΚατανάλωσης_Τέλος",
-    }
+    result = _prepare_consumption_columns(df)
+    for col in [
+        "ΗμΈκδοσης",
+        "ΠερίοδοςΚατανάλωσης_Αρχή",
+        "ΠερίοδοςΚατανάλωσης_Τέλος",
+    ]:
+        if col in result.columns:
+            result[col] = result[col].apply(_parse_date_flexible)
+            invalid_dates = result[col].isna().sum()
+            if invalid_dates > 0:
+                logger.warning(f"Found {invalid_dates} invalid dates in column {col}")
 
-    # Apply column mapping
-    for old_name, new_name in column_mapping.items():
-        if old_name in df.columns and new_name not in df.columns:
-            df[new_name] = df[old_name]
-
-    # Handle each date column with its specific format
-    if "ΗμΈκδοσης" in df.columns:
-        # ΗμΈκδοσης typically uses dd/mm/yyyy format
-        df["ΗμΈκδοσης"] = pd.to_datetime(
-            df["ΗμΈκδοσης"], dayfirst=True, errors="coerce", format="%d/%m/%Y"
-        )
-        invalid_dates = df["ΗμΈκδοσης"].isna().sum()
-        if invalid_dates > 0:
-            logger.warning(f"Found {invalid_dates} invalid dates in column ΗμΈκδοσης")
-
-    if "ΠερίοδοςΚατανάλωσης_Αρχή" in df.columns:
-        # ΠερίοδοςΚατανάλωσης_Αρχή typically uses dd.mm.yyyy format
-        df["ΠερίοδοςΚατανάλωσης_Αρχή"] = pd.to_datetime(
-            df["ΠερίοδοςΚατανάλωσης_Αρχή"],
-            dayfirst=True,
-            errors="coerce",
-            format="%d.%m.%Y",
-        )
-        invalid_dates = df["ΠερίοδοςΚατανάλωσης_Αρχή"].isna().sum()
-        if invalid_dates > 0:
-            logger.warning(
-                f"Found {invalid_dates} invalid dates in column ΠερίοδοςΚατανάλωσης_Αρχή"
-            )
-
-    if "ΠερίοδοςΚατανάλωσης_Τέλος" in df.columns:
-        # ΠερίοδοςΚατανάλωσης_Τέλος typically uses dd.mm.yyyy format
-        df["ΠερίοδοςΚατανάλωσης_Τέλος"] = pd.to_datetime(
-            df["ΠερίοδοςΚατανάλωσης_Τέλος"],
-            dayfirst=True,
-            errors="coerce",
-            format="%d.%m.%Y",
-        )
-        invalid_dates = df["ΠερίοδοςΚατανάλωσης_Τέλος"].isna().sum()
-        if invalid_dates > 0:
-            logger.warning(
-                f"Found {invalid_dates} invalid dates in column ΠερίοδοςΚατανάλωσης_Τέλος"
-            )
-
-    return df
+    return result
 
 
 def _calculate_days_diff(df: pd.DataFrame) -> pd.Series:
@@ -1072,28 +1207,51 @@ def _calculate_days_diff(df: pd.DataFrame) -> pd.Series:
 def _apply_fallback_mapping(df: pd.DataFrame) -> pd.DataFrame:
     """Apply fallback mapping for alternative column names."""
 
-    # Define fallback mappings
     fallback_mappings = {
-        "Κατανάλωση_Τελευταία": ["Τελευταία"],
-        "Κατανάλωση_Προηγούμενη": ["Προηγούμενη"],
-        "Κατανάλωση_Σύνολο": ["ΣυνΩΧΒ", "ΣΩΧΒ"],
-        "Κατανάλωση_Αρχική": ["Κατανάλωση_Αρχική"],  # Keep original if exists
-        "Λογαριασμός_Αρχική": ["Λογαριασμός_Αρχική"],  # Keep original if exists
-        "Λογαριασμός_Αρχική_Προηγούμενη": [
-            "Λογαριασμός_Αρχική_Προηγούμενη"
-        ],  # Keep original if exists
+        "Κατανάλωση_Τελευταία": ("Τελευταία", "latest"),
+        "Κατανάλωση_Προηγούμενη": ("Προηγούμενη", "previous"),
+        "Κατανάλωση_Σύνολο": ("ΣυνΩΧΒ", "ΣΩΧΒ", "Σύνολο"),
+        "Κατανάλωση_Αρχική": ("ΑρχικήΚατανάλωση", "initial_consumption"),
+        "Λογαριασμός_Αρχική": ("ΑρχικήΛογαριασμού",),
+        "Λογαριασμός_Αρχική_Προηγούμενη": ("ΑρχικήΠροηγούμενηΛογαριασμού",),
     }
 
-    # Apply fallback mappings
     for target_col, fallback_cols in fallback_mappings.items():
-        if target_col not in df.columns:
-            for fallback_col in fallback_cols:
-                if fallback_col in df.columns:
-                    df[target_col] = df[fallback_col]
-                    logger.info(f"Mapped {fallback_col} to {target_col}")
-                    break
+        if target_col in df.columns:
+            continue
+        source_col = _find_column(df, fallback_cols)
+        if source_col is not None:
+            df[target_col] = df[source_col]
+            logger.info(f"Mapped {source_col} to {target_col}")
+
+    for col in [
+        "Κατανάλωση_Αρχική",
+        "Κατανάλωση_Προηγούμενη",
+        "Κατανάλωση_Τελευταία",
+        "Κατανάλωση_Σύνολο",
+        "Λογαριασμός_Αρχική",
+        "Λογαριασμός_Αρχική_Προηγούμενη",
+        "Τελευταία",
+        "Προηγούμενη",
+        "ΣυνΩΧΒ",
+        "ΣΩΧΒ",
+    ]:
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+
+    for col in ["ΑρΠαροχής", "ΑρΛογαριασμού"]:
+        if col in df.columns:
+            df[col] = df[col].map(_format_identifier)
 
     return df
+
+
+def _format_identifier(value) -> str:
+    if pd.isna(value):
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
 
 
 def _create_output_columns(df: pd.DataFrame) -> pd.DataFrame:

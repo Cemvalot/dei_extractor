@@ -1,16 +1,22 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { useExtractorStore } from '@/store/useExtractorStore';
 import { getTranslation, getCurrentLanguage } from '@/lib/i18n';
+import { Language } from '@/lib/types';
 import { downloadZip, ApiError } from '@/lib/api';
 import { Download, Calendar, Settings, FileText } from 'lucide-react';
 
 export function HistoryList() {
   const { history, errorRun } = useExtractorStore();
-  const language = getCurrentLanguage();
+  const [language, setLanguage] = useState<Language>('gr');
+
+  // Read the persisted language only after mount to avoid a server/client hydration mismatch
+  useEffect(() => {
+    setLanguage(getCurrentLanguage());
+  }, []);
 
   const handleDownload = async (runId: string) => {
     try {
@@ -51,33 +57,27 @@ export function HistoryList() {
   if (history.length === 0) {
     return (
       <Card>
-        <CardHeader>
-          <CardTitle>{getTranslation('historyTitle', language)}</CardTitle>
-          <CardDescription>
+        <CardContent className="py-10 text-center">
+          <FileText className="mx-auto mb-3 h-8 w-8 text-muted-foreground/50" />
+          <p className="text-sm text-muted-foreground">
             {getTranslation('historyEmpty', language)}
-          </CardDescription>
-        </CardHeader>
+          </p>
+        </CardContent>
       </Card>
     );
   }
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>{getTranslation('historyTitle', language)}</CardTitle>
-        <CardDescription>
-          {getTranslation('historyEmpty', language)}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="space-y-3">
+      <CardContent className="p-2">
+        <div className="divide-y">
           {history.map((item, index) => (
             <div
               key={`${item.run_id}-${item.createdAt}-${index}`}
-              className="flex items-center justify-between p-3 bg-muted/50 rounded-md"
+              className="flex items-center justify-between gap-4 p-3"
             >
-              <div className="flex items-center space-x-3 min-w-0 flex-1">
-                <FileText className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+              <div className="flex min-w-0 flex-1 items-center space-x-3">
+                <FileText className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center space-x-2 text-sm">
                     <Calendar className="h-3 w-3 text-muted-foreground" />
@@ -85,11 +85,11 @@ export function HistoryList() {
                       {formatDate(item.createdAt)}
                     </span>
                   </div>
-                  <div className="flex items-center space-x-2 text-xs text-muted-foreground mt-1">
+                  <div className="mt-1 flex items-center space-x-2 text-xs text-muted-foreground">
                     <Settings className="h-3 w-3" />
                     <span>{getOptionsSummary(item.options)}</span>
                   </div>
-                  <div className="text-xs text-muted-foreground mt-1 font-mono">
+                  <div className="mt-1 font-mono text-xs text-muted-foreground">
                     ID: {item.run_id}
                   </div>
                 </div>

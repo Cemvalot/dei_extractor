@@ -1,17 +1,23 @@
 'use client';
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { Upload, X, File, FileText, Archive } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useExtractorStore } from '@/store/useExtractorStore';
 import { getTranslation, getCurrentLanguage } from '@/lib/i18n';
+import { Language } from '@/lib/types';
 import { formatFileSize, MAX_FILES, MAX_FILE_SIZE, MAX_TOTAL_SIZE, ALLOWED_TYPES } from '@/lib/api';
 
 export function UploadZone() {
   const { files, addFiles, removeFile, clearFiles } = useExtractorStore();
-  const language = getCurrentLanguage();
+  const [language, setLanguage] = useState<Language>('gr');
+
+  // Read the persisted language only after mount to avoid a server/client hydration mismatch
+  useEffect(() => {
+    setLanguage(getCurrentLanguage());
+  }, []);
 
   const onDrop = useCallback((acceptedFiles: File[], rejectedFiles: any[]) => {
     // Handle rejected files

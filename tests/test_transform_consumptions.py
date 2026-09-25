@@ -415,3 +415,47 @@ class TestTransformConsumptions:
         assert result["ΠροηγούμενηΚατανάλωση"].iloc[0] == 200.3
         assert pd.isna(result["ΤελευταίαΚατανάλωση"].iloc[0])
         assert pd.isna(result["ΣυνολικήΚατανάλωση"].iloc[0])
+
+    def test_combined_consumption_period_is_split(self):
+        data = {
+            "ΑρΠαροχής": ["12345"],
+            "ΑρΛογαριασμού": ["67890"],
+            "ΗμΈκδοσης": ["15/09/2025"],
+            "ΠερίοδοςΚατανάλωσης": ["10/06/2025 - 10/07/2025"],
+            "Ονοματεπώνυμο_Διεύθυνση": ["Test Address"],
+            "Πόλη": ["Athens"],
+            "Κατανάλωση_Αρχική": [100.5],
+            "Κατανάλωση_Προηγούμενη": [200.3],
+            "Κατανάλωση_Τελευταία": [500.9],
+            "Κατανάλωση_Σύνολο": [600.2],
+        }
+
+        result = transform_consumptions(pd.DataFrame(data))
+
+        assert result["days_diff"].iloc[0] == 97
+        assert result["ΠερίοδοςΚατανάλωσης_Αρχή"].iloc[0] == "10/06/2025"
+        assert result["ΠερίοδοςΚατανάλωσης_Τέλος"].iloc[0] == "10/07/2025"
+        assert result["ΑρχικήΚατανάλωση"].iloc[0] == 100.5
+        assert result["ΠροηγούμενηΚατανάλωση"].iloc[0] == 200.3
+
+    def test_standard_exporter_columns_are_mapped(self):
+        data = {
+            "\ufeffΑρΠαροχής ": ["12345"],
+            " ΑρΛογαριασμού ": ["67890"],
+            "Ημ. Έκδοσης": ["15.09.2025"],
+            "Περίοδος Κατανάλωσης _ Αρχή": ["17.07.2025"],
+            "Περίοδος Κατανάλωσης _ Τέλος": ["17.08.2025"],
+            "Ονοματεπώνυμο  Διεύθυνση": ["Test Address"],
+            "Πόλη ": ["Athens"],
+            " Τελευταία ": [500.9],
+            " Προηγούμενη ": [200.3],
+            " ΣΥΝΩΧΒ ": [600.2],
+        }
+
+        result = transform_consumptions(pd.DataFrame(data))
+
+        assert result["days_diff"].iloc[0] == 60
+        assert result["ΑρΠαροχής"].iloc[0] == "12345"
+        assert result["ΤελευταίαΚατανάλωση"].iloc[0] == 500.9
+        assert result["ΣυνολικήΚατανάλωση"].iloc[0] == 600.2
+        assert result["ΗμΈκδοσης"].iloc[0] == "15/09/2025"

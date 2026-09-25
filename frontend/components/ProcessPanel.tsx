@@ -7,6 +7,7 @@ import { Progress } from '@/components/ui/progress';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { useExtractorStore } from '@/store/useExtractorStore';
 import { getTranslation, getCurrentLanguage } from '@/lib/i18n';
+import { Language } from '@/lib/types';
 import { processFilesWithProgress, downloadZip, ApiError } from '@/lib/api';
 import { Play, Download, RotateCcw, ChevronDown, ChevronUp } from 'lucide-react';
 
@@ -15,7 +16,12 @@ export function ProcessPanel() {
   const [showLogs, setShowLogs] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const eventSourceRef = useRef<EventSource | null>(null);
-  const language = getCurrentLanguage();
+  const [language, setLanguage] = useState<Language>('gr');
+
+  // Read the persisted language only after mount to avoid a server/client hydration mismatch
+  useEffect(() => {
+    setLanguage(getCurrentLanguage());
+  }, []);
 
   // Clean up event source on unmount
   useEffect(() => {

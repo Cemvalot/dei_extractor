@@ -8,16 +8,13 @@ import threading
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
 
 from .models.responses import HealthResponse
 from .routers.jobs import router as jobs_router
 from .routers.transform import router as transform_router
 from .services.extractor_service import ExtractorService
-from .services.language_service import LanguageService
 
 # Configure logging with UTF-8 encoding
 logging.basicConfig(
@@ -104,26 +101,17 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],  # Allow all HTTP methods
     allow_headers=["*"],  # Allow all headers
+    expose_headers=["Content-Disposition"],  # Let browsers read download filenames
 )
-
-# Mount static files
-static_dir = Path(__file__).parent / "static"
-if static_dir.exists():
-    app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
 # Include routers
 app.include_router(jobs_router, prefix="/api/jobs", tags=["jobs"])
 app.include_router(transform_router, prefix="/api/transform", tags=["transform"])
 
 
-@app.get("/", response_class=FileResponse)
+@app.get("/")
 async def root():
-    """Serve the main HTML page."""
-    index_path = static_dir / "index.html"
-    if index_path.exists():
-        return FileResponse(index_path)
-    else:
-        raise HTTPException(status_code=404, detail="Static files not found")
+    return {"service": "dei-extractor-api", "docs": "/docs"}
 
 
 @app.get("/healthz", response_model=HealthResponse)
