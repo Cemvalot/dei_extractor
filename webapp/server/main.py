@@ -10,6 +10,8 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from .models.responses import HealthResponse
 from .routers.jobs import router as jobs_router
@@ -111,7 +113,19 @@ app.include_router(transform_router, prefix="/api/transform", tags=["transform"]
 
 @app.get("/")
 async def root():
+    frontend_index = getattr(app.state, "frontend_index", None)
+    if frontend_index is not None:
+        return FileResponse(frontend_index)
     return {"service": "dei-extractor-api", "docs": "/docs"}
+
+
+def mount_frontend(directory: Path) -> None:
+    """Serve the exported Next.js UI from the same origin as the API."""
+    index = directory / "index.html"
+    if not index.is_file():
+        raise FileNotFoundError(f"Desktop frontend was not built: {index}")
+    app.state.frontend_index = index
+    app.mount("/", StaticFiles(directory=directory, html=True), name="frontend")
 
 
 @app.get("/healthz", response_model=HealthResponse)
