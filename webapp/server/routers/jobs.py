@@ -122,7 +122,10 @@ async def process_files(
             else "Processing failed",
             warnings=warnings,
             output_files=output_file_names,
-            output_summary=log_output,
+            output_summary={
+                **extractor_service.get_output_summary(output_dir),
+                "log": log_output,
+            },
         )
 
     except HTTPException:

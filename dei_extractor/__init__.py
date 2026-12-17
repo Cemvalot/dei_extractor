@@ -14,13 +14,13 @@ __version__ = "3.0.0"
 __author__ = "DEI Extractor Team"
 __email__ = "team@dei-extractor.com"
 
-from .core.extractor import DEIExtractorEnhanced
 from .core.filter import FilterEkatharistikos
+from .core.unified_extractor import DEIUnifiedExtractor
 from .utils.config import Config
 from .utils.logger import setup_logging
 
 __all__ = [
-    "DEIExtractorEnhanced",
+    "DEIUnifiedExtractor",
     "FilterEkatharistikos",
     "Config",
     "setup_logging",

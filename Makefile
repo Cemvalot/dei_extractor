@@ -102,7 +102,7 @@ run-filter:
 validate:
 	@echo "Validating project structure..."
 	@python -c "import dei_extractor; print('✅ Package imports successfully')"
-	@python -c "from dei_extractor import DEIExtractorEnhanced, FilterEkatharistikos; print('✅ Core classes import successfully')"
+	@python -c "from dei_extractor import DEIUnifiedExtractor, FilterEkatharistikos; print('✅ Core classes import successfully')"
 	@echo "✅ Project structure validation passed"
 
 # Security checks

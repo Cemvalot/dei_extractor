@@ -166,14 +166,9 @@ The unified extractor generates the same output files as before, but with improv
 
 ## Migration from Old Architecture
 
-The new architecture is **backward compatible**. Existing code will continue to work:
+The legacy `DEIExtractorEnhanced` (`core/extractor.py`) has been removed. Use the unified extractor:
 
 ```python
-# Old code (still works)
-from dei_extractor.core.extractor import DEIExtractorEnhanced
-extractor = DEIExtractorEnhanced()
-
-# New code (recommended)
 from dei_extractor.core.unified_extractor import DEIUnifiedExtractor
 extractor = DEIUnifiedExtractor()
 ```
