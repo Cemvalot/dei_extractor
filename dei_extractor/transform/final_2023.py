@@ -107,8 +107,18 @@ def load_phase1(path: str) -> pd.DataFrame:
     """
     logger.info(f"Loading Phase-1 data from {path}")
 
-    # Load the Excel file
-    df = pd.read_excel(path, sheet_name="Sheet1")
+    # Read the first non-empty worksheet without relying on its display name.
+    # DEI exports and user-edited workbooks commonly use localized sheet names.
+    with pd.ExcelFile(path) as workbook:
+        df = None
+        for sheet_name in workbook.sheet_names:
+            candidate = pd.read_excel(workbook, sheet_name=sheet_name)
+            if not candidate.empty and len(candidate.columns) > 0:
+                df = candidate
+                break
+
+    if df is None:
+        raise ValueError("The Excel workbook does not contain a non-empty worksheet")
 
     # Clean column names (strip whitespace, normalize spaces)
     df.columns = df.columns.str.strip().str.replace(r"\s+", " ", regex=True)
