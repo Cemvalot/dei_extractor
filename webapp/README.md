@@ -7,12 +7,16 @@ The web application has two services:
 
 ## Windows desktop application
 
-On a Windows computer with Python 3.11 and Node.js 20 installed, clone the repository
-and double-click `Run EDTE.bat` in its root. The first run installs dependencies,
-builds the frontend, and creates `dist\EDTE\EDTE.exe`; later runs open it directly.
-Run `Build EDTE.bat` again after updating the source. Keep the whole `dist\EDTE`
-directory together when copying it to another computer. The API starts on a free
-local port and stops when the window closes.
+The Windows app is built automatically by the `Build Windows desktop app` GitHub
+Actions workflow when desktop source changes reach `main`. Download the
+`EDTE-windows-x64` artifact from the latest successful workflow run, extract its
+contents into the repository root, then double-click `Run EDTE.bat`. That package
+contains the app and does not require Python or Node.js on the computer that runs it.
+The API starts locally and stops when the app window closes.
+
+For development, `Build EDTE.bat` builds the app from source and requires Python
+3.11 and Node.js 20. Keep the entire `dist\EDTE` directory together when copying
+that build to another computer.
 
 PDF files that need OCR require Tesseract (including Greek language data) and
 Poppler's `pdftoppm` on the computer's `PATH`. The desktop window uses the

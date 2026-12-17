@@ -25,9 +25,11 @@ This tool extracts structured data from Greek DEI electricity bill PDFs and conv
 
 ### Windows Desktop App
 
-For a desktop window, install Python 3.11 and Node.js 20, clone the `main` branch,
-and double-click `Run EDTE.bat`. The first run builds `dist\\EDTE\\EDTE.exe`;
-later runs open it directly. The local API shuts down when the window closes.
+For the desktop app, download the `EDTE-windows-x64` artifact from the latest
+successful **Build Windows desktop app** run in GitHub Actions and extract its
+contents into the project folder. Double-click `Run EDTE.bat`; Python and Node.js
+are not needed on computers that run the packaged app. Developers can build from
+source with `Build EDTE.bat` (Python 3.11 and Node.js 20 required).
 
 ### Option 1: Docker Compose (Recommended - Production Ready)
 

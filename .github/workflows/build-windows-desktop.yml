@@ -1,0 +1,70 @@
+name: Build Windows desktop app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "Build EDTE.bat"
+      - "desktop/**"
+      - "dei_extractor/**"
+      - "frontend/**"
+      - "requirements.txt"
+      - "pyproject.toml"
+      - "setup.py"
+      - "webapp/**"
+      - ".github/workflows/build-windows-desktop.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Python dependencies
+        run: >-
+          python -m pip install -r requirements.txt -r webapp/requirements.txt
+          -r desktop/requirements.txt .
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm ci
+
+      - name: Export frontend
+        working-directory: frontend
+        run: npm run build
+        env:
+          DESKTOP_EXPORT: "1"
+          NEXT_PUBLIC_API_BASE_URL: /api
+
+      - name: Package Windows app
+        run: >-
+          python -m PyInstaller --noconfirm --clean --windowed --name EDTE
+          --add-data "frontend/out;frontend/out" --collect-all webview
+          --collect-all pythonnet --hidden-import clr --collect-submodules uvicorn
+          --collect-submodules webapp --collect-submodules dei_extractor
+          desktop/launcher.py
+
+      - name: Upload ready-to-run app
+        uses: actions/upload-artifact@v4
+        with:
+          name: EDTE-windows-x64
+          path: dist/EDTE/
+          if-no-files-found: error
+          retention-days: 30
