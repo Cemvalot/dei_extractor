@@ -1,0 +1,71 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Apple design system: black/light-gray sections, Apple Blue accent, no borders/shadows */
+    --background: 0 0% 100%;
+    --foreground: 240 4% 11%;
+    --card: 240 4% 97%;
+    --card-foreground: 240 4% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 4% 11%;
+    --primary: 212 100% 45%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 4% 97%;
+    --secondary-foreground: 240 4% 11%;
+    --muted: 240 4% 97%;
+    --muted-foreground: 240 2% 40%;
+    --accent: 240 4% 94%;
+    --accent-foreground: 240 4% 11%;
+    --destructive: 4 90% 58%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 240 4% 90%;
+    --input: 240 4% 90%;
+    --ring: 212 100% 45%;
+    --success: 212 100% 45%;
+    --radius: 0.5rem;
+  }
+
+  .dark {
+    --background: 0 0% 0%;
+    --foreground: 0 0% 100%;
+    --card: 240 3% 15%;
+    --card-foreground: 0 0% 100%;
+    --popover: 240 3% 15%;
+    --popover-foreground: 0 0% 100%;
+    --primary: 212 100% 45%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 3% 15%;
+    --secondary-foreground: 0 0% 100%;
+    --muted: 240 3% 15%;
+    --muted-foreground: 0 0% 70%;
+    --accent: 240 3% 17%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 4 84% 58%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 240 3% 20%;
+    --input: 240 3% 20%;
+    --ring: 205 100% 58%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    letter-spacing: -0.374px;
+  }
+  h1, h2 {
+    letter-spacing: -0.28px;
+    line-height: 1.1;
+  }
+  h3 {
+    letter-spacing: 0.196px;
+    line-height: 1.14;
+  }
+}

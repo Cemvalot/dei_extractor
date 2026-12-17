@@ -54,6 +54,24 @@ def parse_arguments() -> argparse.Namespace:
         help="Apply Εκαθαριστικός filtering to extracted data",
     )
     parser.add_argument(
+        "--year",
+        type=int,
+        default=2023,
+        help="Anchor year for downstream span selection (default: 2023)",
+    )
+    parser.add_argument(
+        "--window-days",
+        type=int,
+        default=60,
+        help="± window around anchors in days (default: 60)",
+    )
+    parser.add_argument(
+        "--target-span-days",
+        type=int,
+        default=365,
+        help="Target total span in days (default: 365)",
+    )
+    parser.add_argument(
         "--verbose",
         "-v",
         action="store_true",
@@ -98,7 +116,9 @@ def process_pdfs(input_dir: str, output_dir: Path, config: Dict[str, Any]) -> bo
 
     # Use the extractor's process_files method
     try:
-        df = extractor.process_files([str(pdf_file) for pdf_file in pdf_files])
+        # Normalize file paths for cross-platform compatibility
+        normalized_paths = [str(pdf_file).replace("\\", "/") for pdf_file in pdf_files]
+        df = extractor.process_files(normalized_paths)
         if not df.empty:
             # Write outputs to the specified output directory
             extractor.write_outputs(df, str(output_dir))

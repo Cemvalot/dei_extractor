@@ -211,7 +211,13 @@ class DEIModernExtractor(LoggerMixin):
                 images[0], lang="ell+eng", config="--psm 6"
             )
 
-            return text.split("\n")
+            # Normalize OCR text for better pattern matching
+            from .utils.ocr_normalizer import preprocess_ocr_lines
+
+            lines = text.split("\n")
+            lines = preprocess_ocr_lines(lines)
+
+            return lines
 
         except Exception as e:
             logger.error(f"OCR failed for page {page_num + 1}: {e}")
@@ -285,11 +291,19 @@ class DEIModernExtractor(LoggerMixin):
         address = match.group("addr").strip()
         combined_name_address = f"{name} {address}".strip()
 
+        # Parse period into start and end dates
+        from ..utils.validators import split_period
+
+        period_raw = match.group("period")
+        start_str, end_str = split_period(period_raw)
+
         return {
             "ΑρΠαροχής": str(match.group("par")),
             "ΑρΛογαριασμού": str(match.group("log")),
             "ΗμΈκδοσης": match.group("issued"),
-            "ΠερίοδοςΚατανάλωσης": match.group("period"),
+            "ΠερίοδοςΚατανάλωσης": period_raw,
+            "ΠερίοδοςΚατανάλωσης_Αρχική": start_str,
+            "ΠερίοδοςΚατανάλωσης_Τελική": end_str,
             "Ονοματεπώνυμο_Διεύθυνση": combined_name_address,
             "Πόλη": match.group("city").strip(),
         }
@@ -493,7 +507,7 @@ class DEIModernExtractor(LoggerMixin):
             "needs_review": False,
             "reason": None,
             "confidence": confidence,
-            "source_file": source,
+            "source_file": source.replace("\\", "/") if source else None,
             "layout": "modern",
         }
 
