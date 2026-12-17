@@ -44,6 +44,10 @@ def start_server():
 def run() -> None:
     import webview
 
+    # pywebview disables browser downloads by default. The UI creates a ZIP
+    # blob and starts a download from an anchor, so explicitly allow it.
+    webview.settings["ALLOW_DOWNLOADS"] = True
+
     server, thread, url = start_server()
     try:
         webview.create_window("EDTE", url, width=1200, height=800, min_size=(800, 600))

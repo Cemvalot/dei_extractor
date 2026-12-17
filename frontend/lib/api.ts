@@ -145,5 +145,6 @@ export async function downloadZip(runId: string): Promise<void> {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  window.URL.revokeObjectURL(urlObject);
+  // Give WebView2 time to hand the blob URL to its download handler.
+  window.setTimeout(() => window.URL.revokeObjectURL(urlObject), 1000);
 }

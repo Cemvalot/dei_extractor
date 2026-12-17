@@ -2,6 +2,7 @@
 Clean version of jobs router with working endpoints.
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -229,12 +230,46 @@ async def process_files_with_progress(
             logger.info(
                 f"Starting extraction with input_dir: {input_dir}, output_dir: {output_dir}"
             )
-            success, log_output, warnings = extractor_service.run_extractor(
-                input_dir=input_dir,
-                output_dir=output_dir,
-                apply_filter=apply_filter,
-                verbose=verbose,
+            loop = asyncio.get_running_loop()
+            progress_events = asyncio.Queue()
+
+            def report_progress(percentage: int, message: str) -> None:
+                # The extractor runs in a worker thread; schedule queue writes
+                # safely on the event loop so each event reaches the UI.
+                loop.call_soon_threadsafe(
+                    progress_events.put_nowait, (percentage, message)
+                )
+
+            extraction = asyncio.create_task(
+                asyncio.to_thread(
+                    extractor_service.run_extractor,
+                    input_dir=input_dir,
+                    output_dir=output_dir,
+                    apply_filter=apply_filter,
+                    verbose=verbose,
+                    progress_callback=report_progress,
+                )
             )
+
+            while not extraction.done():
+                try:
+                    percentage, message = await asyncio.wait_for(
+                        progress_events.get(), timeout=0.5
+                    )
+                    # Reserve 20-80% for extraction; setup and packaging
+                    # occupy the ranges before and after this work.
+                    overall_percentage = 20 + int(percentage * 0.6)
+                    yield f"data: {json.dumps({'percentage': overall_percentage, 'message': message, 'run_id': run_id})}\n\n"
+                except asyncio.TimeoutError:
+                    # Keep the connection alive while a PDF takes time.
+                    yield ": processing\n\n"
+
+            while not progress_events.empty():
+                percentage, message = progress_events.get_nowait()
+                overall_percentage = 20 + int(percentage * 0.6)
+                yield f"data: {json.dumps({'percentage': overall_percentage, 'message': message, 'run_id': run_id})}\n\n"
+
+            success, log_output, warnings = await extraction
             logger.info(
                 f"Extraction completed. Success: {success}, warnings: {len(warnings)}"
             )
